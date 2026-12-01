@@ -69,6 +69,21 @@ export function listQuestions(
   });
 }
 
+export function reorderQuestions(
+  sessionId: string,
+  hostToken: string,
+  questionIds: string[],
+): Promise<{ success: boolean }> {
+  return request(`/api/sessions/${sessionId}/questions/order`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${hostToken}`,
+    },
+    body: JSON.stringify({ questionIds }),
+  });
+}
+
 export function createQuestion(
   sessionId: string,
   hostToken: string,

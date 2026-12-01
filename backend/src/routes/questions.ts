@@ -190,8 +190,6 @@ questionRouter.post('/:id/questions', requireHostToken, async (req: Request, res
       .collection('sessions').doc(req.params.id)
       .collection('questions');
 
-    const existingSnap = await questionsRef.get();
-    const order = existingSnap.size;
     const questionId = uuidv4();
 
     const options: QuestionOption[] = type !== 'TEXT'
@@ -204,21 +202,26 @@ questionRouter.post('/:id/questions', requireHostToken, async (req: Request, res
     const optionCounts: Record<string, number> = {};
     options.forEach((opt) => { optionCounts[opt.id] = 0; });
 
-    await questionsRef.doc(questionId).set({
-      type,
-      title,
-      status: 'CLOSED',
-      order,
-      options,
-      optionCounts,
-      totalResponses: 0,
-      createdAt: FieldValue.serverTimestamp(),
-      displayScene: desiredScene,
-      wordCloudRefreshIntervalSec: 3,
-      wordCloudRefreshPaused: false,
-      wordCloudRefreshNonce: 0,
-      spotlightSloganText: 'We Are One',
-      spotlightSloganVisible: false,
+    const order = await db.runTransaction(async (transaction) => {
+      const lastQuestion = await transaction.get(questionsRef.orderBy('order', 'desc').limit(1));
+      const nextOrder = (lastQuestion.docs[0]?.get('order') ?? -1) + 1;
+      transaction.create(questionsRef.doc(questionId), {
+        type,
+        title,
+        status: 'CLOSED',
+        order: nextOrder,
+        options,
+        optionCounts,
+        totalResponses: 0,
+        createdAt: FieldValue.serverTimestamp(),
+        displayScene: desiredScene,
+        wordCloudRefreshIntervalSec: 3,
+        wordCloudRefreshPaused: false,
+        wordCloudRefreshNonce: 0,
+        spotlightSloganText: 'We Are One',
+        spotlightSloganVisible: false,
+      });
+      return nextOrder;
     });
 
     res.status(201).json({
@@ -239,6 +242,42 @@ questionRouter.post('/:id/questions', requireHostToken, async (req: Request, res
   } catch (err) {
     console.error('[questions] create error:', err);
     res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// PUT /api/sessions/:id/questions/order — 主持人調整題目順序
+questionRouter.put('/:id/questions/order', requireHostToken, async (req: Request, res: Response): Promise<void> => {
+  const parsed = z.array(z.string().min(1)).safeParse(req.body?.questionIds);
+  if (!parsed.success || new Set(parsed.data).size !== parsed.data.length) {
+    res.status(400).json({ error: '題目順序無效' });
+    return;
+  }
+
+  const questionIds = parsed.data;
+  try {
+    const questions = db.collection('sessions').doc(req.params.id).collection('questions').orderBy('order');
+    const saved = await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(questions);
+      const positions = new Map(questionIds.map((id, index) => [id, index]));
+      if (snapshot.size !== questionIds.length || snapshot.docs.some((doc) => !positions.has(doc.id))) {
+        return false;
+      }
+
+      for (const doc of snapshot.docs) {
+        const order = positions.get(doc.id)!;
+        if (doc.get('order') !== order) transaction.update(doc.ref, { order });
+      }
+      return true;
+    });
+
+    if (!saved) {
+      res.status(409).json({ error: '題目列表已變更，請重新排序' });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[questions] reorder error:', err);
+    res.status(500).json({ error: '儲存題目順序失敗' });
   }
 });
 

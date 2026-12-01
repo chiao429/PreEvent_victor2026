@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { listQuestions, createQuestion, updateQuestion, updateQuestionStatus, getSession, submitAnswer, deleteQuestion, clearQuestionAnswers, resetSessionAnswers, updateSessionName, setDisplayMode, setProjectionResultsQrEnabled, setProjectionResultsQrRefreshSettings, runQuestionLoadTest } from '../api/client';
+import { listQuestions, reorderQuestions, createQuestion, updateQuestion, updateQuestionStatus, getSession, submitAnswer, deleteQuestion, clearQuestionAnswers, resetSessionAnswers, updateSessionName, setDisplayMode, setProjectionResultsQrEnabled, setProjectionResultsQrRefreshSettings, runQuestionLoadTest } from '../api/client';
 import { QuestionEditor } from '../components/QuestionEditor';
 import { ResultChart } from '../components/ResultChart';
 import { updateStoredSessionName } from './HomePage';
@@ -90,6 +90,9 @@ export function HostPage() {
   const [savingSessionName, setSavingSessionName] = useState(false);
   const [sessionNameError, setSessionNameError] = useState<string | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [reorderingQuestions, setReorderingQuestions] = useState(false);
+  const [questionOrderError, setQuestionOrderError] = useState<string | null>(null);
+  const questionOrderVersion = useRef(0);
   const [showEditor, setShowEditor] = useState(false);
   const [seedTarget, setSeedTarget] = useState<Question | null>(null);
   const [seedTextCount, setSeedTextCount] = useState(50);
@@ -130,6 +133,7 @@ export function HostPage() {
 
   const fetchQuestions = useCallback(async () => {
     if (!sessionId || !hostToken) return;
+    const orderVersion = questionOrderVersion.current;
     try {
       const [sessionData, questionsData] = await Promise.all([
         getSession(sessionId),
@@ -138,7 +142,7 @@ export function HostPage() {
       setSession(sessionData);
       updateStoredSessionName(sessionId, sessionData.name);
       setResultsQrRefreshIntervalDraft(String(sessionData.resultsQrRefreshIntervalSec ?? 5));
-      setQuestions(questionsData.questions);
+      if (orderVersion === questionOrderVersion.current) setQuestions(questionsData.questions);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : '載入失敗');
@@ -181,6 +185,25 @@ export function HostPage() {
     await createQuestion(sessionId, hostToken, data);
     setShowEditor(false);
     await fetchQuestions();
+  }
+
+  async function handleMoveQuestion(index: number, offset: -1 | 1) {
+    const targetIndex = index + offset;
+    if (!sessionId || !hostToken || reorderingQuestions || targetIndex < 0 || targetIndex >= questions.length) return;
+
+    const questionIds = questions.map((question) => question.questionId);
+    [questionIds[index], questionIds[targetIndex]] = [questionIds[targetIndex], questionIds[index]];
+    setReorderingQuestions(true);
+    setQuestionOrderError(null);
+    try {
+      await reorderQuestions(sessionId, hostToken, questionIds);
+      questionOrderVersion.current += 1;
+      await fetchQuestions();
+    } catch (err) {
+      setQuestionOrderError(err instanceof Error ? err.message : '儲存題目順序失敗');
+    } finally {
+      setReorderingQuestions(false);
+    }
   }
 
   function startEditingSessionName() {
@@ -783,6 +806,11 @@ export function HostPage() {
             {error}
           </div>
         )}
+        {questionOrderError && (
+          <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-sm">
+            {questionOrderError}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-2">
@@ -815,7 +843,7 @@ export function HostPage() {
           </div>
         )}
 
-        {questions.map((q) => {
+        {questions.map((q, index) => {
           const isOpen = q.status === 'OPEN';
           const isStatusUpdating = statusUpdatingQuestionId === q.questionId;
           const sceneLabel = q.displayScene ? (SCENE_LABEL[q.displayScene] ?? q.displayScene) : null;
@@ -843,7 +871,7 @@ export function HostPage() {
                         </span>
                       )}
                     </div>
-                    <h3 className="text-lg font-semibold leading-7 text-gray-950">{q.title}</h3>
+                    <h3 className="text-lg font-semibold leading-7 text-gray-950">{index + 1}. {q.title}</h3>
                     <p className="mt-1 text-sm text-gray-500">{q.totalResponses} 人作答</p>
                   </div>
 
@@ -989,6 +1017,18 @@ export function HostPage() {
                   </button>
                 </div>
                 <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                    {questions.length > 1 && ([-1, 1] as const).map((offset) => (
+                      <button
+                        key={offset}
+                        type="button"
+                        onClick={() => handleMoveQuestion(index, offset)}
+                        disabled={reorderingQuestions || index + offset < 0 || index + offset >= questions.length}
+                        aria-label={`第 ${index + 1} 題${offset === -1 ? '上移' : '下移'}`}
+                        className="rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:opacity-40"
+                      >
+                        {offset === -1 ? '↑ 上移' : '↓ 下移'}
+                      </button>
+                    ))}
                     {q.status !== 'OPEN' && (
                       <button
                         onClick={() => openEditModal(q)}
