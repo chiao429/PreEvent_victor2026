@@ -335,10 +335,10 @@ export function DisplayPage() {
               <ThreeMapSceneHUD options={displayedOptions} />
             </div>
           ) : (
-            <div className="w-full max-w-4xl">
+            <div className={`w-full ${question.type === 'TEXT' ? 'max-w-4xl' : 'max-w-6xl'}`}>
             {/* ── Results view: show chart / scene ── */}
             {question.type !== 'TEXT' ? (
-              <div className="bg-gray-900 rounded-3xl p-8 border border-gray-800">
+              <div className="bg-gray-900 rounded-3xl p-4 sm:p-8 border border-gray-800">
                 {displayedTotalResponses === 0 ? (
                   <div className="text-center py-8 text-gray-600">
                     <p className="text-lg">等待第一份答案...</p>

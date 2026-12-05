@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -7,6 +8,7 @@ import {
   ResponsiveContainer,
   Cell,
   LabelList,
+  Text,
 } from 'recharts';
 import type { QuestionOption } from '../types';
 
@@ -22,19 +24,24 @@ const COLORS = [
 ];
 
 export function ResultChart({ options, totalResponses, compact = false }: Props) {
+  const [chartWidth, setChartWidth] = useState(640);
   const data = options.map((opt) => ({
     label: opt.label,
     count: opt.count,
     pct: totalResponses > 0 ? Math.round((opt.count / totalResponses) * 100) : 0,
   }));
 
-  const barHeight = compact ? 36 : 52;
+  const fontSize = chartWidth < 480 ? 20 : 28;
+  const labelWidth = compact ? 90 : Math.min(400, Math.round(chartWidth * 0.42));
+  const labelTextWidth = Math.max(fontSize, labelWidth - 16);
+  const charsPerLine = Math.floor(labelTextWidth / fontSize);
+  const maxLines = Math.max(1, ...data.map(({ label }) => Math.ceil(label.length / charsPerLine)));
+  const barHeight = compact ? 36 : Math.max(64, Math.ceil(maxLines * fontSize * 1.2) + 12);
   const chartHeight = Math.max(data.length * barHeight + 40, 120);
-  const labelWidth = compact ? 90 : 130;
 
   return (
     <div className="w-full">
-      <ResponsiveContainer width="100%" height={chartHeight}>
+      <ResponsiveContainer width="100%" height={chartHeight} onResize={compact ? undefined : setChartWidth}>
         <BarChart
           data={data}
           layout="vertical"
@@ -45,7 +52,22 @@ export function ResultChart({ options, totalResponses, compact = false }: Props)
             type="category"
             dataKey="label"
             width={labelWidth}
-            tick={{ fontSize: compact ? 13 : 16, fill: compact ? '#374151' : '#F9FAFB' }}
+            interval={compact ? undefined : 0}
+            tick={compact ? { fontSize: 13, fill: '#374151' } : ({ x, y, payload }) => (
+              <Text
+                x={x}
+                y={y}
+                width={labelTextWidth}
+                textAnchor="end"
+                verticalAnchor="middle"
+                lineHeight="1.2em"
+                breakAll
+                fill="#F9FAFB"
+                style={{ fontSize: `${fontSize}px`, fontWeight: 600 }}
+              >
+                {payload.value}
+              </Text>
+            )}
             tickLine={false}
             axisLine={false}
           />
@@ -64,7 +86,7 @@ export function ResultChart({ options, totalResponses, compact = false }: Props)
               dataKey="pct"
               position="right"
               formatter={(val: number) => `${val}%`}
-              style={{ fontSize: compact ? 12 : 16, fontWeight: 600, fill: compact ? '#374151' : '#F9FAFB' }}
+              style={{ fontSize: compact ? 12 : fontSize, fontWeight: 600, fill: compact ? '#374151' : '#F9FAFB' }}
             />
           </Bar>
         </BarChart>
